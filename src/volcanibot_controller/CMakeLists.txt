@@ -12,5 +12,7 @@ ament_package()
 
 install(PROGRAMS
   src/volcanibot_controller/trajectory_publisher.py
+  src/volcanibot_controller/keyboard_control.py
+  src/volcanibot_controller/keyboard_input.py
   DESTINATION lib/${PROJECT_NAME}
 )

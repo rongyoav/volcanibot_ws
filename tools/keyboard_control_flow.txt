@@ -1,0 +1,105 @@
+KEYBOARD CONTROL DATA FLOW
+===========================
+
+┌─────────────┐
+│  Keyboard   │
+│   Input     │
+└──────┬──────┘
+       │
+       v
+┌─────────────────┐     /keyboard_control/command (String)
+│ keyboard_input  │ ──────────────────┐
+│  (interactive)  │                    │
+└─────────────────┘                    │
+                                        │
+                                        v
+                           ┌────────────────────────┐
+                           │   keyboard_control     │
+                           │  - Parse commands      │
+                           │  - Queue management    │
+                           │  - State machine       │
+                           └────────────┬───────────┘
+                                        │
+                                        │ (when executing)
+                                        v
+                           /volcanibot_controller/cmd_vel (TwistStamped)
+                                        │
+                                        v
+                           ┌────────────────────────────┐
+                           │  volcanibot_controller     │
+                           │  (diff_drive_controller)   │
+                           │  - Velocity limits         │
+                           │  - Acceleration limits     │
+                           │  - Wheel kinematics        │
+                           └────────────┬───────────────┘
+                                        │
+                                        v
+                           ┌────────────────────────────┐
+                           │  ros2_control              │
+                           │  Hardware Interface        │
+                           │  - 4 wheel joints          │
+                           └────────────┬───────────────┘
+                                        │
+                                        v
+                           ┌────────────────────────────┐
+                           │  Robot Wheels Move         │
+                           │  (Gazebo/Physical)        │
+                           └────────────────────────────┘
+                                        │
+                                        │ (feedback)
+                                        v
+                           ┌────────────────────────────┐
+                           │  volcanibot_controller     │
+                           │  (odometry calculation)    │
+                           └────────────┬───────────────┘
+                                        │
+                                        v
+                           /volcanibot_controller/odom (Odometry)
+                                        │
+                                        ├─────────────────┐
+                                        │                 │
+                                        v                 v
+                           ┌──────────────────┐  ┌──────────────────────┐
+                           │ keyboard_control │  │ trajectory_publisher │
+                           │ (verification)   │  │ (path recording)      │
+                           └──────────────────┘  └──────────┬───────────┘
+                                                            │
+                                                            v
+                                           /volcanibot_controller/trajectory (Path)
+
+
+COMMAND FLOW DETAILS:
+---------------------
+
+1. User types command in keyboard_input (Terminal 5)
+   Example: "90 1.0" (turn 90°, move 1m)
+
+2. keyboard_input publishes to /keyboard_control/command topic
+
+3. keyboard_control node:
+   - Parses command (angle in degrees, distance in meters)
+   - Queues command if valid
+   - State machine: IDLE → TURNING → MOVING → IDLE
+
+4. During TURNING:
+   - Subscribes to /volcanibot_controller/odom
+   - Calculates target angle
+   - Publishes angular velocity to /volcanibot_controller/cmd_vel
+   - Monitors progress until angle reached
+
+5. During MOVING:
+   - Tracks distance from start position
+   - Publishes linear velocity to /volcanibot_controller/cmd_vel
+   - Monitors progress until distance reached
+
+6. Odometry feedback loop:
+   - volcanibot_controller publishes odometry
+   - keyboard_control uses it to verify completion
+   - trajectory_publisher records path
+
+SPECIAL COMMANDS:
+-----------------
+- "ss" or "stop" → Emergency stop (pauses current command)
+- "resume" → Resume paused command
+- "clear" → Clear command buffer and paused command
+- "set" → Interactive velocity setting (angular, linear)
